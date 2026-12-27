@@ -7,7 +7,8 @@
 // the lamp chain.
 //
 // This file ties the parts together: the hand (hand.ts), the machine (machine.ts, gears.ts), the
-// fish (fish.ts, shoals.ts), the water, the room, the camera (view.ts) and the sound.
+// fish (fish.ts, shoals.ts, trace.ts), the water, the room, the camera (view.ts), the sound and the line
+// that says what to do next (ideas.ts).
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -18,11 +19,13 @@ import { GEARS, MAIN, SHOALS, WIND_SECONDS, clamp, driveOf } from './data';
 import { buildFishKit } from './fish';
 import { buildSpindles } from './gears';
 import { createHand, type Label, type Part } from './hand';
+import { type Evening, createIdeas } from './ideas';
 import { PANE, buildMachine } from './machine';
 import { makeMaterials, reflections } from './materials';
 import { buildRoom } from './room';
 import { buildShoals } from './shoals';
 import { createSound } from './sound';
+import { buildTraces } from './trace';
 import { createView } from './view';
 import { buildWater } from './water';
 
@@ -47,7 +50,9 @@ function setup(kit: Kit): Game {
   const water = buildWater(kit, scene, mats);
   const fishKit = buildFishKit(mats);
   const shoals = buildShoals(scene, fishKit);
+  const traces = buildTraces(kit, scene);
   const sound = createSound(kit);
+  const ideas = createIdeas();
   const view = createView(kit);
 
   const parts: Part[] = [
@@ -78,9 +83,10 @@ function setup(kit: Kit): Game {
   let wasInStep = 0;
   let wound = 0;
   let over = false;
-  let lampKnown = false;
   let progress = 0;
-  let quiet = 0;
+  let startle = 0;
+  let tune = 0;
+  let longest = 0;
   spindles.forEach((s, i) => s.set(gears[i]));
   shoals.reset();
 
@@ -99,7 +105,11 @@ function setup(kit: Kit): Game {
       const running = drives[i] > 0.04;
       if (running !== wasRunning[i]) {
         wasRunning[i] = running;
-        if (!running && level === 1) sound.play('stop');
+        if (level === 1) {
+          sound.play(running ? 'wake' : 'stop');
+          if (running) for (const f of shoals.swimmers) if (f.shoal === i) water.puff(f.at, i === 0 ? 1 : 3);
+          if (!running) kit.hud.say(`${SHOALS[i].fish.replace('the', 'The')} have run down.`, 4);
+        }
       }
       spindles[i].update(dt, drives[i] * gear.pace * dt * 1.1 * (i === MAIN ? -1 : 1));
     }
@@ -107,7 +117,9 @@ function setup(kit: Kit): Game {
     water.update(dt, drives[MAIN], room.level);
     room.update(dt);
     shoals.update(dt, drives, gears);
-    fishKit.setGlow(1 - room.level);
+    // Frightened eyes and lanterns flare, unless the player asked for no flashes.
+    startle = Math.max(0, startle - dt * 1.1);
+    fishKit.setGlow(Math.max(1 - room.level, kit.reducedMotion ? 0 : startle));
     sound.update(dt, { drives, fast: GEARS[gears[MAIN]].id === 'quick', backward: GEARS[gears[MAIN]].id === 'tumble', level });
   };
 
@@ -123,29 +135,36 @@ function setup(kit: Kit): Game {
     wound += dt;
     clickIn -= turn;
     if (clickIn <= 0) { clickIn += CLICK_TURN; sound.click(tension[index]); }
-    if (tension[index] >= 1) { sound.play('full'); view.nudge(0.6); hand.press(); }
+    if (tension[index] >= 1) { sound.play('full'); machine.keys[index].full(); view.nudge(0.6); hand.press(); }
   };
 
   const swap = (index: number) => {
-    if (!spindles[index].swap()) return;
+    spindles[index].swap();
     gears[index] = spindles[index].gear;
     swaps += 1;
     seating = index;
     seatIn = 0.32;
+    traces.show(index);
     sound.play('swap');
   };
 
+  /** Where the hand is, or the nearest place on the pane when it is off the glass. */
   const tapGlass = () => {
-    touch.copy(hand.touch);
-    if (hand.on.kind !== 'glass') return;
-    touch.x = clamp(touch.x, PANE.left, PANE.right);
-    touch.y = clamp(touch.y, PANE.low, PANE.high);
+    touch.x = clamp(hand.touch.x, PANE.left + 0.35, PANE.right - 0.35);
+    touch.y = clamp(hand.touch.y, PANE.low + 0.4, PANE.high - 0.3);
     water.ripple(touch.x, touch.y, PANE.z + 0.02);
     touch.z = 0.9;
     shoals.scatter(touch, 1);
+    for (const f of shoals.swimmers) if (f.fright > 0.6) water.puff(f.at, 1);
+    startle = 1;
     taps += 1;
     sound.play('glass');
     view.nudge(1);
+  };
+
+  const clockOf = (time: number): string => {
+    const seconds = Math.floor(time % 60);
+    return `${Math.floor(time / 60)}:${seconds < 10 ? '0' : ''}${seconds}`;
   };
 
   const goodnight = () => {
@@ -154,14 +173,13 @@ function setup(kit: Kit): Game {
     room.lit = false;
     sound.play('goodnight');
     hand.clear();
-    const minutes = Math.floor(evening / 60);
-    const seconds = Math.floor(evening % 60);
     kit.end({
       won: true,
       title: 'Lamp out',
       reason: 'The aquarium ticks on in the dark. Wind it again whenever you like.',
       results: [
-        { label: 'Time at the desk', value: `${minutes}:${seconds < 10 ? '0' : ''}${seconds}` },
+        { label: 'Time at the desk', value: clockOf(evening) },
+        { label: 'Longest tune', value: clockOf(longest) },
         { label: 'Turns of the keys', value: String(Math.round(turns)) },
         { label: 'Gears swapped', value: String(swaps) },
         { label: 'Taps on the glass', value: String(taps) },
@@ -190,18 +208,22 @@ function setup(kit: Kit): Game {
     return { title: '', hint: '', fill: null, tone: '#ffc65a' };
   };
 
-  /** One line at the top left: first how to play, then only what needs a hand. */
-  const task = (): string => {
-    if (wound < 1.2) return 'Hold a key to wind it';
-    if (swaps === 0) return 'Swap a gear behind the glass';
-    if (taps === 0) return 'Tap the glass';
-    if (drives[0] < 0.04 && drives[1] < 0.04 && drives[2] < 0.04) return 'Run down. Wind the keys';
-    if (tension[MAIN] < 0.16) return 'The main spring is running down';
-    return '';
+  const now = (): Evening => ({ tension, drives, gears, wound, swaps, taps, inStep: wasInStep, lit: room.lit });
+
+  const musicWord = (): string => {
+    if (drives[MAIN] < 0.04) return 'Stopped';
+    if (drives[MAIN] < 0.85) return tension[MAIN] < 0.42 ? 'Slowing' : 'Starting';
+    const id = GEARS[gears[MAIN]].id;
+    return id === 'quick' ? 'Quick' : id === 'tumble' ? 'Backward' : 'Steady';
   };
 
-  const showMeters = () => {
+  /** The state of the toy, always in view: what to do, how tight each spring is, what is moving. */
+  const showState = () => {
+    kit.hud.objective(ideas.line(now()));
     SHOALS.forEach((s, i) => kit.hud.meter(s.id, s.spring, tension[i]));
+    const swimming = SHOALS.reduce((n, s, i) => (drives[i] > 0.04 ? n + s.count : n), 0);
+    kit.hud.counter('music', 'Music', musicWord());
+    kit.hud.counter('fish', 'Swimming', `${swimming} of ${SHOALS.reduce((n, s) => n + s.count, 0)}`);
   };
 
   let composer: EffectComposer | null = null;
@@ -229,13 +251,15 @@ function setup(kit: Kit): Game {
       wound = 0;
       wasInStep = 0;
       progress = 0;
-      quiet = 0;
+      startle = 0;
+      tune = 0;
+      longest = 0;
       over = false;
-      lampKnown = false;
+      ideas.reset();
+      traces.clear();
       room.lit = true;
       hand.reset(MAIN);
-      kit.hud.objective(task());
-      showMeters();
+      showState();
     },
     update(dt, input) {
       evening += dt;
@@ -250,12 +274,14 @@ function setup(kit: Kit): Game {
       if (input.pressed('primary')) {
         hand.press();
         const on = hand.on;
-        if (on.kind === 'key') { gripping = on; clickIn = 0; if (tension[on.index] >= 1) sound.play('wood'); }
+        if (on.kind === 'key') { gripping = on; clickIn = 0; if (tension[on.index] >= 1) { sound.play('wood'); machine.keys[on.index].knock(); } }
         else if (on.kind === 'gear') swap(on.index);
         else if (on.kind === 'glass') tapGlass();
-        else if (on.kind === 'lamp') { gripping = on; holding = 0; lampKnown = true; room.lit = !room.lit; room.tug(); sound.play(room.lit ? 'lampOn' : 'lampOff'); }
+        else if (on.kind === 'lamp') { gripping = on; holding = 0; room.lit = !room.lit; room.tug(); sound.play(room.lit ? 'lampOn' : 'lampOff'); }
         else sound.play('wood');
       }
+      // The glass can be tapped wherever the hand is, even over a gear or with a key in it.
+      if (input.pressed('secondary')) { hand.press(); tapGlass(); }
       if (gripping && (hand.slipped || !input.held('primary'))) gripping = null;
       if (gripping?.kind === 'key') wind(gripping.index, dt);
       if (gripping?.kind === 'lamp') {
@@ -269,6 +295,10 @@ function setup(kit: Kit): Game {
       }
 
       run(dt, 1);
+      const on = gripping ?? hand.on;
+      traces.update(dt, shoals, gears, on.kind === 'key' || on.kind === 'gear' ? on.index : -1);
+      tune = drives[MAIN] > 0.04 ? tune + dt : 0;
+      longest = Math.max(longest, tune);
 
       // What has been seen: each shoal on each gear, once its spring is really driving it.
       gears.forEach((g, i) => { if (drives[i] > 0.3) seen.add(`${i}-${g}`); });
@@ -276,14 +306,14 @@ function setup(kit: Kit): Game {
       const together = shoals.inStep();
       if (together > wasInStep) {
         sound.play('step');
+        gears.forEach((g, i) => { if (drives[i] > 0.05 && gears.some((other, j) => j !== i && other === g && drives[j] > 0.05)) traces.show(i); });
+        if (together === SHOALS.length) water.curtain();
         kit.hud.say(together === SHOALS.length ? 'All three shoals fall into step.' : 'Two shoals share a gear and fall into step.', 4);
       }
       wasInStep = together;
-      quiet = taps > 0 && swaps > 0 ? quiet + dt : 0;
-      if (!lampKnown && quiet > 20) { lampKnown = true; kit.hud.say('Pull the lamp chain to see them glow.', 5); }
+      if (ideas.update(now())) sound.play('done');
 
-      kit.hud.objective(task());
-      showMeters();
+      showState();
       hand.draw(kit.hud.layout(), labelFor(input));
     },
     idle(dt) {
@@ -291,6 +321,7 @@ function setup(kit: Kit): Game {
       for (let i = 0; i < tension.length; i += 1) tension[i] = Math.max(tension[i], over ? 0.3 : 0.6);
       if (!over) room.lit = true;
       hand.clear();
+      traces.clear();
       view.update(dt, kit.hud.layout(), 'title', 0, 0);
       run(dt, over ? 0.6 : 0.45);
     },
@@ -302,7 +333,7 @@ function setup(kit: Kit): Game {
         stats: {
           spratSpring: tension[0], mainSpring: tension[1], lanternSpring: tension[2],
           spratGear: gears[0], mainGear: gears[1], lanternGear: gears[2],
-          swimsSeen: seen.size, inStep: wasInStep, keyTurns: Math.round(turns * 10) / 10,
+          swimsSeen: seen.size, ideasTried: ideas.done, inStep: wasInStep, keyTurns: Math.round(turns * 10) / 10,
           gearsSwapped: swaps, taps, lampLit: room.lit ? 1 : 0, close: close ? 1 : 0,
         },
       };
@@ -332,6 +363,6 @@ export const gameDefinition: GameDefinition = {
   tagline: 'A wind-up toy for a quiet desk',
   briefing: 'Wind the three keys and the brass fish swim. Swap the gears behind the glass to change how they go. Tap the glass and they scatter. There is no hurry.',
   theme: { accent: '#e0a63f', ink: '#fff2d0', surface: '#1c130b' },
-  actions: { primary: 'Press', jump: 'Next part', use: 'Lean in' },
+  actions: { primary: 'Press', secondary: 'Tap', jump: 'Next', use: 'Lean in' },
   setup,
 };

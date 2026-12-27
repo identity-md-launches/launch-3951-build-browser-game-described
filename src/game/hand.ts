@@ -43,7 +43,8 @@ const FACE = 'system-ui, -apple-system, Segoe UI, sans-serif';
 
 export function createHand(kit: Kit, parts: Part[]): Hand {
   const glass: Part = { kind: 'glass', index: 0, world: new THREE.Vector3(0.9, 2.2, PANE.z), radius: 0.4 };
-  const stops: Part[] = [...parts, glass];
+  // The order a player meets them: keys, gears, the glass, and the lamp last.
+  const stops: Part[] = [...parts.filter((p) => p.kind !== 'lamp'), glass, ...parts.filter((p) => p.kind === 'lamp')];
   const screen = new THREE.Vector3();
   const ray = new THREE.Vector3();
   const touch = new THREE.Vector3();
@@ -103,9 +104,9 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
       if (going >= 0) {
         project(stops[going], camera);
         const k = ease(14, dt);
+        // It stays with the part until the player moves it, so a camera still settling cannot leave it behind.
         x += (screen.x - x) * k;
         y += (screen.y - y) * k;
-        if (Math.hypot(screen.x - x, screen.y - y) < 0.004) going = -1;
       }
       x = clamp(x + (dx * 2) / w, -0.97, 0.97);
       y = clamp(y - (dy * 2) / h, -0.95, 0.95);

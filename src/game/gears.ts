@@ -47,8 +47,8 @@ export interface Spindle {
   readonly world: THREE.Vector3;
   /** The visible radius of the wheel, for the hand to find it by. */
   radius(): number;
-  /** Bring the next gear round. False while one is already on its way. */
-  swap(): boolean;
+  /** Bring the next gear round. Pressed again while one is on its way, it brings the one after instead, so no press is lost. */
+  swap(): void;
   set(gear: number): void;
   /** `turn` is how far the wheel turns this frame, in radians. */
   update(dt: number, turn: number): void;
@@ -123,11 +123,9 @@ export function buildSpindles(kit: Kit, scene: THREE.Object3D, mats: Materials):
       world: new THREE.Vector3(x, SPINDLE_Y, SPINDLE_Z + 0.1),
       radius: () => GEARS[gear].radius,
       swap() {
-        if (coming >= 0) return false;
-        coming = (gear + 1) % GEARS.length;
+        coming = (spindle.gear + 1) % GEARS.length;
         // The shoal takes up the new gear at once; the wheel follows.
         spindle.gear = coming;
-        return true;
       },
       set(next) { gear = next; coming = -1; back = 0; spindle.gear = next; show(); place(); },
       update(dt, turn) {

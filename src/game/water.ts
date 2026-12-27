@@ -12,6 +12,10 @@ export interface Water {
   update(dt: number, drive: number, lamp: number): void;
   /** A ring runs out over the glass from where it was tapped, and bubbles jump. */
   ripple(x: number, y: number, z: number): void;
+  /** A few bubbles let go at a point: a fish waking, or bolting. */
+  puff(at: THREE.Vector3, count: number): void;
+  /** Bubbles rise from the whole length of the bed for a few seconds. */
+  curtain(): void;
 }
 
 const VERTEX = 'varying vec2 vPos; void main() { vPos = (modelMatrix * vec4(position, 1.0)).xy + (modelMatrix * vec4(position, 1.0)).zz * vec2(0.3, 0.8); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
@@ -186,7 +190,7 @@ export function buildWater(kit: Kit, scene: THREE.Object3D, mats: Materials): Wa
   }
 
   // Bubbles from a brass pipe in the corner; a few more are kicked up by a tap.
-  const bubbleCount = kit.quality === 'low' ? 26 : 56;
+  const bubbleCount = kit.quality === 'low' ? 36 : 96;
   const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 10), new THREE.MeshPhysicalMaterial({ color: 0xdff6f0, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.42, clearcoat: 1 }), bubbleCount);
   bubbles.frustumCulled = false;
   scene.add(bubbles);
@@ -221,7 +225,11 @@ export function buildWater(kit: Kit, scene: THREE.Object3D, mats: Materials): Wa
 
   let time = 0;
   let clock = 0;
+  let rush = 0;
+  let rushDue = 0;
   return {
+    puff(at, count) { for (let i = 0; i < count; i += 1) release(at.x + (rnd() - 0.5) * 0.2, at.y + 0.05 + rnd() * 0.12, at.z + (rnd() - 0.5) * 0.15); },
+    curtain() { rush = 2.6; rushDue = 0; },
     ripple(x, y, z) {
       for (const r of rings) { r.age = -r.late; r.mesh.position.set(x, y, z); }
       for (let i = 0; i < 9; i += 1) release(x + (rnd() - 0.5) * 0.5, y + (rnd() - 0.5) * 0.4, z - 0.25 - rnd() * 0.5);
@@ -243,6 +251,11 @@ export function buildWater(kit: Kit, scene: THREE.Object3D, mats: Materials): Wa
       hour.rotation.z = -clock * 0.5 / 12 - 2;
       due -= dt * (0.15 + drive);
       if (due <= 0) { due = 0.12 + rnd() * 0.5; if (drive > 0.02) release(1.0, 1.95, -0.53); }
+      if (rush > 0) {
+        rush -= dt;
+        rushDue -= dt;
+        if (rushDue <= 0) { rushDue = kit.quality === 'low' ? 0.11 : 0.045; release((rnd() - 0.5) * 5, WATER.floor + 0.1, -0.5 + rnd() * 1.3); }
+      }
       for (let i = 0; i < bubbleCount; i += 1) {
         const b = rising[i];
         if (b.y < WATER.surface - 0.03) {

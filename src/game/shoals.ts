@@ -32,7 +32,9 @@ export interface Shoals {
   /** How many shoals are in step with another. */
   inStep(): number;
   /** How frightened the tank is, 0 to 1, for the sound. */
-  readonly swimmers: ReadonlyArray<{ readonly at: THREE.Vector3; readonly fright: number }>;
+  readonly swimmers: ReadonlyArray<{ readonly shoal: number; readonly at: THREE.Vector3; readonly fright: number }>;
+  /** The place `along` radians on from the head of a shoal, on the path its gear gives it now. */
+  route(shoal: number, gear: number, along: number, out: THREE.Vector3): THREE.Vector3;
 }
 
 const X = new THREE.Vector3(1, 0, 0);
@@ -45,6 +47,15 @@ function path(id: GearId, s: number, reach: number, out: THREE.Vector3): THREE.V
   if (id === 'quick') return out.set(Math.sin(s) * 2.15, Math.sin(s * 3) * 0.1, Math.cos(s) * 0.6);
   if (id === 'tumble') return out.set(-Math.sin(s) * 2.0, Math.sin(s * 2 + 1) * 0.16, Math.cos(s) * 0.5);
   return out.set(Math.sin(s) * 2.05, Math.sin(s * 2 + 0.6) * 0.2, Math.cos(s) * 0.52);
+}
+
+/** The same point in the tank: at the height the shoal keeps, or on the large path that shoals in step share. */
+function spot(id: GearId, shoal: number, joined: boolean, s: number, out: THREE.Vector3): THREE.Vector3 {
+  const spec = SHOALS[shoal];
+  path(id, s, joined ? 1.12 : spec.reach, out);
+  out.y += joined ? 2.95 : id === 'tumble' ? spec.homeY + 0.25 : spec.homeY;
+  out.z += 0.18;
+  return out;
 }
 
 /** On these paths fish spread out evenly all the way round. On the others they keep together. */
@@ -74,6 +85,7 @@ export function buildShoals(scene: THREE.Object3D, fishKit: FishKit): Shoals {
 
   const phase = SHOALS.map(() => 0);
   let together = 0;
+  let shared = SHOALS.map(() => false);
   const target = new THREE.Vector3();
   const ahead = new THREE.Vector3();
   const push = new THREE.Vector3();
@@ -87,6 +99,7 @@ export function buildShoals(scene: THREE.Object3D, fishKit: FishKit): Shoals {
   return {
     swimmers,
     inStep: () => together,
+    route: (shoal, gear, along, out) => spot(GEARS[gear].id, shoal, shared[shoal], phase[shoal] + along, out),
     reset() {
       phase.forEach((_, i) => { phase[i] = i * 1.9; });
       for (const f of swimmers) {
@@ -122,7 +135,7 @@ export function buildShoals(scene: THREE.Object3D, fishKit: FishKit): Shoals {
         for (let j = 0; j < i; j += 1) if (drives[j] > 0.05 && gears[j] === gears[i]) { lead[i] = lead[j]; break; }
       }
       const members = SHOALS.map((_, i) => SHOALS.reduce((n, s, j) => (lead[j] === i ? n + s.count : n), 0));
-      const shared = SHOALS.map((_, i) => lead.filter((l) => l === lead[i]).length > 1);
+      shared = SHOALS.map((_, i) => lead.filter((l) => l === lead[i]).length > 1);
       together = shared.filter(Boolean).length;
       const placed = SHOALS.map(() => 0);
       SHOALS.forEach((_, i) => {
@@ -135,7 +148,6 @@ export function buildShoals(scene: THREE.Object3D, fishKit: FishKit): Shoals {
       SHOALS.forEach((_, i) => { if (lead[i] !== i) phase[i] = phase[lead[i]]; });
 
       for (const f of swimmers) {
-        const spec = SHOALS[f.shoal];
         const gear = GEARS[gears[f.shoal]];
         const drive = drives[f.shoal];
         const joined = shared[f.shoal];
@@ -143,19 +155,16 @@ export function buildShoals(scene: THREE.Object3D, fishKit: FishKit): Shoals {
         const position = placed[group];
         placed[group] += 1;
         const count = members[group];
-        const reach = joined ? 1.12 : spec.reach;
         const gap = spread(gear.id) ? (Math.PI * 2) / count : joined ? 0.3 : f.shoal === 0 ? 0.17 : 0.42;
         const s = phase[f.shoal] - position * gap;
         const alive = drive > 0.03;
 
         f.fright = Math.max(0, f.fright - dt / 1.5);
         if (alive) {
-          path(gear.id, s, reach, target);
-          path(gear.id, s + 0.03, reach, ahead).sub(target).multiplyScalar((gear.pace * drive) / 0.03);
+          spot(gear.id, f.shoal, joined, s, target);
+          spot(gear.id, f.shoal, joined, s + 0.03, ahead).sub(target).multiplyScalar((gear.pace * drive) / 0.03);
           const loose = spread(gear.id) ? 0.3 : 1;
           target.addScaledVector(f.offset, loose);
-          target.y += joined ? 2.95 : gear.id === 'tumble' ? spec.homeY + 0.25 : spec.homeY;
-          target.z += 0.18;
           // A tired spring lets its fish hang lower in the water.
           target.y -= (1 - Math.min(1, drive * 1.35)) * (target.y - WATER.low) * 0.55;
         } else {

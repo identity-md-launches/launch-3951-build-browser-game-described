@@ -20,7 +20,7 @@ export interface GearSpec {
 
 export const GEARS: GearSpec[] = [
   { id: 'drift', name: 'Drift gear', does: 'long, easy laps', teeth: 22, radius: 0.6, enamel: 0x1f5a50, pace: 0.5, thirst: 1 },
-  { id: 'quick', name: 'Quick gear', does: 'twice as fast', teeth: 12, radius: 0.4, enamel: 0xb5342a, pace: 1.5, thirst: 1.5 },
+  { id: 'quick', name: 'Quick gear', does: 'much faster laps', teeth: 12, radius: 0.4, enamel: 0xb5342a, pace: 1.5, thirst: 1.5 },
   { id: 'ring', name: 'Ring gear', does: 'round in a ring', teeth: 26, radius: 0.66, enamel: 0x1c3f82, pace: 1.0, thirst: 1.1 },
   { id: 'eight', name: 'Eight gear', does: 'a figure of eight', teeth: 20, radius: 0.56, enamel: 0xa85f0a, pace: 0.8, thirst: 1.1 },
   { id: 'tumble', name: 'Tumble gear', does: 'upside down', teeth: 16, radius: 0.5, enamel: 0x5a2a6a, pace: 0.55, thirst: 1 },
@@ -31,6 +31,8 @@ export interface ShoalSpec {
   id: string;
   spring: string;
   fish: string;
+  /** Which key winds it, as the player sees the desk. */
+  key: string;
   count: number;
   /** Seconds a full spring lasts on the drift gear. */
   lasts: number;
@@ -41,9 +43,9 @@ export interface ShoalSpec {
 }
 
 export const SHOALS: ShoalSpec[] = [
-  { id: 'sprats', spring: 'Sprat spring', fish: 'the sprats', count: 7, lasts: 75, homeY: 3.45, reach: 0.72, firstGear: 3 },
-  { id: 'carp', spring: 'Main spring', fish: 'the carp', count: 3, lasts: 90, homeY: 2.85, reach: 0.9, firstGear: 0 },
-  { id: 'lanterns', spring: 'Lantern spring', fish: 'the lanternfish', count: 2, lasts: 75, homeY: 2.3, reach: 1, firstGear: 2 },
+  { id: 'sprats', spring: 'Sprat spring', fish: 'the sprats', key: 'left', count: 7, lasts: 75, homeY: 3.45, reach: 0.72, firstGear: 3 },
+  { id: 'carp', spring: 'Main spring', fish: 'the carp', key: 'middle', count: 3, lasts: 90, homeY: 2.85, reach: 0.9, firstGear: 0 },
+  { id: 'lanterns', spring: 'Lantern spring', fish: 'the lanternfish', key: 'right', count: 2, lasts: 75, homeY: 2.3, reach: 1, firstGear: 2 },
 ];
 
 export const MAIN = 1;

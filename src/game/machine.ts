@@ -17,6 +17,10 @@ export interface Key {
   readonly world: THREE.Vector3;
   /** Turned by the hand this frame, in radians. */
   wind(turn: number): void;
+  /** The spring has come to the top: the dial lights up. */
+  full(): void;
+  /** Pressed while it is already full: the key only knocks against its stop. */
+  knock(): void;
 }
 
 export interface Machine {
@@ -87,10 +91,11 @@ export function buildMachine(kit: Kit, scene: THREE.Object3D, mats: Materials): 
     scene.add(post);
     const size = i === MAIN ? 1.1 : 0.95;
     const picture = dial(kit, i === MAIN);
+    const look = new THREE.MeshStandardMaterial({ map: picture, roughness: 0.4, metalness: 0.02, bumpMap: picture, bumpScale: 0.2, emissive: 0xffb050, emissiveMap: picture, emissiveIntensity: 0 });
     const face = new Weld();
     face.add(mats.brass, new THREE.TorusGeometry(0.46 * size, 0.045, 12, 48), { z: 0.03 });
     face.add(mats.brass, new THREE.CylinderGeometry(0.47 * size, 0.49 * size, 0.05, 40).rotateX(Math.PI / 2), { z: 0 });
-    face.add(new THREE.MeshStandardMaterial({ map: picture, roughness: 0.4, metalness: 0.02, bumpMap: picture, bumpScale: 0.2 }), new THREE.CircleGeometry(0.45 * size, 44), { z: 0.03 });
+    face.add(look, new THREE.CircleGeometry(0.45 * size, 44), { z: 0.03 });
     face.add(mats.brass, new THREE.CylinderGeometry(0.12, 0.14, 0.06, 24).rotateX(Math.PI / 2), { z: 0.055 });
     face.build(post);
     const needle = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.3, 4).rotateZ(-Math.PI / 2).translate(0.27 * size, 0, 0), enamel);
@@ -100,7 +105,7 @@ export function buildMachine(kit: Kit, scene: THREE.Object3D, mats: Materials): 
     key.scale.set(size, size, 0.8);
     key.position.z = 0.04;
     post.add(key);
-    return { needle, key, shown: 0, turn: side * 0.5 + 0.35, pull: 0 };
+    return { needle, key, look, shown: 0, turn: side * 0.5 + 0.35, pull: 0, flash: 0, jar: 0 };
   });
 
   // ---- the tank ------------------------------------------------------------------
@@ -160,6 +165,8 @@ export function buildMachine(kit: Kit, scene: THREE.Object3D, mats: Materials): 
     keys: springs.map((s, i) => ({
       world: new THREE.Vector3((i - 1) * COLUMN, KEY_Y, FRONT + 0.2),
       wind(turn: number) { s.turn -= turn; s.pull = 1; },
+      full() { s.flash = 1; },
+      knock() { s.jar = 1; },
     })),
     update(dt, tensions, drives, played) {
       time += dt;
@@ -169,7 +176,10 @@ export function buildMachine(kit: Kit, scene: THREE.Object3D, mats: Materials): 
         s.turn += drives[i] * dt * 0.22;
         const shiver = drives[i] > 0.02 && drives[i] < 0.6 ? Math.sin(time * 23) * 0.012 : 0;
         s.needle.rotation.z = -(DIAL_FROM + DIAL_SWEEP * s.shown) + shiver;
-        s.key.rotation.z = s.turn;
+        s.flash = Math.max(0, s.flash - dt * 0.9);
+        s.jar = Math.max(0, s.jar - dt * 3.5);
+        s.look.emissiveIntensity = s.pull * 0.22 + s.flash * s.flash * 0.75;
+        s.key.rotation.z = s.turn - Math.sin(s.jar * 16) * s.jar * 0.09;
         s.key.position.z = 0.04 + s.pull * 0.03;
       });
       for (const g of train) g.mesh.rotation.z += g.way * drives[MAIN] * dt;

@@ -1,9 +1,9 @@
 // Every sound, made from oscillators and noise: the music box, the ticking works, water, and the
 // ratchets, clunks and taps of the player's hand. All of it goes to the kit's output.
 import type { Kit } from '../platform/kit/types';
-import { STEPS, chordAt, noteAt } from './tune';
+import { STEPS, chordAt, graceAt, noteAt } from './tune';
 
-export type Knock = 'swap' | 'seat' | 'glass' | 'full' | 'lampOn' | 'lampOff' | 'wood' | 'stop' | 'hop' | 'step' | 'goodnight';
+export type Knock = 'swap' | 'seat' | 'glass' | 'full' | 'lampOn' | 'lampOff' | 'wood' | 'stop' | 'hop' | 'step' | 'wake' | 'done' | 'goodnight';
 
 export interface Playing {
   /** The three drives: sprats, main, lanterns. The tune is the main one's; the others add their voices. */
@@ -144,6 +144,8 @@ export function createSound(kit: Kit): Sound {
           const wobble = (1 - Math.min(1, main)) * (Math.random() - 0.5) * 0.25 * beat;
           const when = Math.max(now, due + wobble);
           if (melody !== null) tine(melody + 12, when, 0.17, 1.9);
+          const grace = graceAt(step, playing.backward);
+          if (grace !== null) tine(grace + 12, when, 0.055, 1);
           if (at === 2 || at === 4) { tine(chord[1], when, 0.045, 1.2); tine(chord[2], when, 0.04, 1.2); }
           // The lanternfish carry the bass; the sprats a high thread of notes.
           if (at === 0) tine(chord[0] - 12, when, playing.drives[2] > 0.1 ? 0.13 : 0.05, 2.4);
@@ -205,6 +207,12 @@ export function createSound(kit: Kit): Sound {
         hush('bandpass', 1300, 500, 0, 0.12, 0.12, 3);
       } else if (name === 'hop') {
         hush('bandpass', 2400, 2400, 0, 0.018, 0.09, 4);
+      } else if (name === 'wake') {
+        // The works catch: two soft teeth, and air let go.
+        for (let i = 0; i < 3; i += 1) hush('bandpass', 1500 + i * 350, 1300 + i * 350, i * 0.06, 0.03, 0.16, 5);
+        for (let i = 0; i < 5; i += 1) tone('sine', 300 + Math.random() * 260, 700 + Math.random() * 500, 0.1 + i * 0.07, 0.07, 0.03, 0.3);
+      } else if (name === 'done') {
+        [7, 12].forEach((n, i) => tone('sine', pitch(n + 12), pitch(n + 12), i * 0.11, 0.9, 0.05, 0.9));
       } else if (name === 'step') {
         [0, 4, 7, 12].forEach((n, i) => tone('sine', pitch(n + 12), pitch(n + 12), i * 0.09, 1.2, 0.06, 0.9));
       } else {

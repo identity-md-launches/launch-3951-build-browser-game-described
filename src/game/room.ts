@@ -57,10 +57,12 @@ export function buildRoom(kit: Kit, scene: THREE.Scene, mats: Materials): Room {
     y += h;
   }
   // The maker's notebook, a pencil, a screwdriver, spare gears, an oil can.
-  things.add(covers[1], new RoundedBoxGeometry(1.9, 0.05, 1.35, 2, 0.02), { x: 4.5, y: -0.05, z: 3.0, ry: -0.3 });
-  things.add(paperKind(drawing(kit, '#e6d8b4', '#3a2a1c')), new THREE.PlaneGeometry(1.75, 1.22).rotateX(-Math.PI / 2), { x: 4.5, y: -0.018, z: 3.0, ry: -0.3 });
-  const pencil = new THREE.MeshStandardMaterial({ color: 0xc8892a, map: mats.ribs, roughness: 0.55 });
-  things.add(pencil, new THREE.CylinderGeometry(0.035, 0.035, 1.1, 6).rotateZ(Math.PI / 2), { x: 4.4, y: 0.02, z: 3.1, ry: 0.5 });
+  // The notebook is shut: the kit's counters stand over this corner, and need it dark.
+  things.add(pages, new THREE.BoxGeometry(1.84, 0.06, 1.3), { x: 4.5, y: -0.035, z: 3.0, ry: -0.3 });
+  things.add(covers[1], new RoundedBoxGeometry(1.9, 0.03, 1.35, 2, 0.012), { x: 4.5, y: 0.005, z: 3.0, ry: -0.3 });
+  things.add(covers[0], new THREE.BoxGeometry(0.07, 0.012, 1.37), { x: 5.14, y: 0.024, z: 3.2, ry: -0.3 });
+  const pencil = new THREE.MeshStandardMaterial({ color: 0x8a5a20, map: mats.ribs, roughness: 0.55 });
+  things.add(pencil, new THREE.CylinderGeometry(0.035, 0.035, 1.1, 6).rotateZ(Math.PI / 2), { x: 3.1, y: -0.045, z: 2.3, ry: 0.5 });
   things.add(mats.steel, new THREE.CylinderGeometry(0.03, 0.03, 0.9, 10).rotateZ(Math.PI / 2), { x: -3.35, y: -0.04, z: 2.45, ry: -0.35 });
   things.add(covers[0], new THREE.CapsuleGeometry(0.085, 0.42, 6, 14).rotateZ(Math.PI / 2), { x: -4.0, y: 0.01, z: 2.21, ry: -0.35 });
   things.add(mats.brass, gearShape(16, 0.3, 0.07, 5).rotateX(-Math.PI / 2), { x: 1.9, y: -0.04, z: 2.75 });
