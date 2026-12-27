@@ -7,14 +7,15 @@
 // the lamp chain.
 //
 // This file ties the parts together: the hand (hand.ts), the machine (machine.ts, gears.ts), the
-// fish (fish.ts, shoals.ts, trace.ts), the water, the room, the camera (view.ts), the sound and the line
-// that says what to do next (ideas.ts).
+// fish (fish.ts, shoals.ts, trace.ts), the water, the room and what lives in it (company.ts), the glints
+// and notes (sparks.ts), the camera (view.ts), the sound and the line that says what to do next (ideas.ts).
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { Game, GameDefinition, InputState, Kit } from '../platform/kit/types';
+import { buildCompany } from './company';
 import { GEARS, MAIN, SHOALS, WIND_SECONDS, clamp, driveOf } from './data';
 import { buildFishKit } from './fish';
 import { buildSpindles } from './gears';
@@ -25,6 +26,7 @@ import { makeMaterials, reflections } from './materials';
 import { buildRoom } from './room';
 import { buildShoals } from './shoals';
 import { createSound } from './sound';
+import { buildSparks } from './sparks';
 import { buildTraces } from './trace';
 import { createView } from './view';
 import { buildWater } from './water';
@@ -51,7 +53,10 @@ function setup(kit: Kit): Game {
   const fishKit = buildFishKit(mats);
   const shoals = buildShoals(scene, fishKit);
   const traces = buildTraces(kit, scene);
-  const sound = createSound(kit);
+  const sparks = buildSparks(kit, scene);
+  const company = buildCompany(kit, scene, mats);
+  const backward = (): boolean => GEARS[gears[MAIN]].id === 'tumble';
+  const sound = createSound(kit, (voice) => sparks.note(voice, backward()));
   const ideas = createIdeas();
   const view = createView(kit);
 
@@ -70,8 +75,8 @@ function setup(kit: Kit): Game {
   const seen = new Set<string>();
   const touch = new THREE.Vector3();
   const drawn = new THREE.Vector2();
-  let seating = -1;
-  let seatIn = 0;
+  /** Seconds until each wheel goes home after a swap; 0 when it is there. */
+  const seatIn: number[] = SHOALS.map(() => 0);
   let clickIn = 0;
   let gripping: Part | null = null;
   let holding = 0;
@@ -90,6 +95,10 @@ function setup(kit: Kit): Game {
   spindles.forEach((s, i) => s.set(gears[i]));
   shoals.reset();
 
+  /** Seconds a line of the kit's has left to show. */
+  let notice = 0;
+  const tell = (text: string) => { notice = 4; kit.hud.say(text, notice); };
+
   const pressWord = (input: InputState): string => (input.device === 'touch' ? 'Press' : input.device === 'gamepad' ? 'Right trigger' : 'Click');
   const holdWord = (input: InputState): string => (input.device === 'touch' ? 'Hold Press' : input.device === 'gamepad' ? 'Hold right trigger' : 'Hold click or F');
 
@@ -106,9 +115,9 @@ function setup(kit: Kit): Game {
       if (running !== wasRunning[i]) {
         wasRunning[i] = running;
         if (level === 1) {
-          sound.play(running ? 'wake' : 'stop');
+          sound.play(running ? 'wake' : 'stop', i - MAIN);
           if (running) for (const f of shoals.swimmers) if (f.shoal === i) water.puff(f.at, i === 0 ? 1 : 3);
-          if (!running) kit.hud.say(`${SHOALS[i].fish.replace('the', 'The')} have run down.`, 4);
+          if (!running) tell(`${SHOALS[i].fish.replace('the', 'The')} have run down.`);
         }
       }
       spindles[i].update(dt, drives[i] * gear.pace * dt * 1.1 * (i === MAIN ? -1 : 1));
@@ -120,7 +129,9 @@ function setup(kit: Kit): Game {
     // Frightened eyes and lanterns flare, unless the player asked for no flashes.
     startle = Math.max(0, startle - dt * 1.1);
     fishKit.setGlow(Math.max(1 - room.level, kit.reducedMotion ? 0 : startle));
-    sound.update(dt, { drives, fast: GEARS[gears[MAIN]].id === 'quick', backward: GEARS[gears[MAIN]].id === 'tumble', level });
+    sound.update(dt, { drives, fast: GEARS[gears[MAIN]].id === 'quick', backward: backward(), level, close, dark: !room.lit });
+    company.update(dt, room.level);
+    sparks.update(dt);
   };
 
   const wind = (index: number, dt: number) => {
@@ -134,18 +145,23 @@ function setup(kit: Kit): Game {
     turns += turn / (Math.PI * 2);
     wound += dt;
     clickIn -= turn;
-    if (clickIn <= 0) { clickIn += CLICK_TURN; sound.click(tension[index]); }
-    if (tension[index] >= 1) { sound.play('full'); machine.keys[index].full(); view.nudge(0.6); hand.press(); }
+    if (clickIn <= 0) { clickIn += CLICK_TURN; sound.click(tension[index], index - MAIN); sparks.burst(machine.keys[index].world, 2, 0.14); }
+    if (tension[index] >= 1) {
+      sound.play('full', index - MAIN);
+      machine.keys[index].full();
+      sparks.burst(machine.keys[index].world, 26, machine.keys[index].rim);
+      view.nudge(0.6);
+      hand.press();
+    }
   };
 
   const swap = (index: number) => {
     spindles[index].swap();
     gears[index] = spindles[index].gear;
     swaps += 1;
-    seating = index;
-    seatIn = 0.32;
+    seatIn[index] = 0.32;
     traces.show(index);
-    sound.play('swap');
+    sound.play('swap', index - MAIN);
   };
 
   /** Where the hand is, or the nearest place on the pane when it is off the glass. */
@@ -158,7 +174,8 @@ function setup(kit: Kit): Game {
     for (const f of shoals.swimmers) if (f.fright > 0.6) water.puff(f.at, 1);
     startle = 1;
     taps += 1;
-    sound.play('glass');
+    sound.play('glass', clamp(touch.x / 1.4, -1, 1));
+    company.startle();
     view.nudge(1);
   };
 
@@ -176,13 +193,13 @@ function setup(kit: Kit): Game {
     kit.end({
       won: true,
       title: 'Lamp out',
-      reason: 'The aquarium ticks on in the dark. Wind it again whenever you like.',
+      reason: 'The aquarium ticks on in the dark.',
       results: [
-        { label: 'Time at the desk', value: clockOf(evening) },
+        { label: 'Evening', value: clockOf(evening) },
         { label: 'Longest tune', value: clockOf(longest) },
-        { label: 'Turns of the keys', value: String(Math.round(turns)) },
-        { label: 'Gears swapped', value: String(swaps) },
-        { label: 'Taps on the glass', value: String(taps) },
+        { label: 'Key turns', value: String(Math.round(turns)) },
+        { label: 'Gear swaps', value: String(swaps) },
+        { label: 'Glass taps', value: String(taps) },
       ],
     });
   };
@@ -240,10 +257,11 @@ function setup(kit: Kit): Game {
       SHOALS.forEach((s, i) => { gears[i] = s.firstGear; spindles[i].set(s.firstGear); drives[i] = driveOf(tension[i]); wasRunning[i] = tension[i] > 0; });
       shoals.reset();
       seen.clear();
-      seating = -1;
+      seatIn.fill(0);
       gripping = null;
       holding = 0;
       close = false;
+      notice = 0;
       evening = 0;
       turns = 0;
       swaps = 0;
@@ -257,15 +275,22 @@ function setup(kit: Kit): Game {
       over = false;
       ideas.reset();
       traces.clear();
+      sparks.clear();
       room.lit = true;
       hand.reset(MAIN);
       showState();
     },
     update(dt, input) {
       evening += dt;
+      notice = Math.max(0, notice - dt);
       const layout = kit.hud.layout();
 
-      if (input.pressed('use')) { close = !close; sound.play('hop'); }
+      if (input.pressed('use')) {
+        close = !close;
+        sound.play('lean');
+        // Close to, the keys are out of the picture except on an upright phone.
+        if (close && !gripping && hand.on.kind === 'key' && layout.shape !== 'upright') hand.toGlass();
+      }
       if (input.pressed('jump') && !gripping) { hand.hop(view.camera); sound.play('hop'); }
 
       view.update(dt, layout, close ? 'close' : 'desk', hand.x, hand.y);
@@ -274,7 +299,7 @@ function setup(kit: Kit): Game {
       if (input.pressed('primary')) {
         hand.press();
         const on = hand.on;
-        if (on.kind === 'key') { gripping = on; clickIn = 0; if (tension[on.index] >= 1) { sound.play('wood'); machine.keys[on.index].knock(); } }
+        if (on.kind === 'key') { gripping = on; clickIn = 0; if (tension[on.index] >= 1) { sound.play('wood', on.index - MAIN); machine.keys[on.index].knock(); sparks.burst(on.world, 4, 0.2); } }
         else if (on.kind === 'gear') swap(on.index);
         else if (on.kind === 'glass') tapGlass();
         else if (on.kind === 'lamp') { gripping = on; holding = 0; room.lit = !room.lit; room.tug(); sound.play(room.lit ? 'lampOn' : 'lampOff'); }
@@ -289,10 +314,16 @@ function setup(kit: Kit): Game {
         if (holding >= GOODNIGHT_SECONDS) { run(dt, 1); goodnight(); return; }
       }
 
-      if (seating >= 0) {
-        seatIn -= dt;
-        if (seatIn <= 0) { sound.play('seat'); view.nudge(0.4); seating = -1; }
-      }
+      spindles.forEach((spindle, i) => {
+        if (seatIn[i] <= 0) return;
+        seatIn[i] -= dt;
+        if (seatIn[i] > 0) return;
+        sound.play('seat', i - MAIN);
+        touch.copy(spindle.world);
+        touch.z += 0.15;
+        sparks.burst(touch, 18, GEARS[gears[i]].radius);
+        view.nudge(0.4);
+      });
 
       run(dt, 1);
       const on = gripping ?? hand.on;
@@ -308,13 +339,13 @@ function setup(kit: Kit): Game {
         sound.play('step');
         gears.forEach((g, i) => { if (drives[i] > 0.05 && gears.some((other, j) => j !== i && other === g && drives[j] > 0.05)) traces.show(i); });
         if (together === SHOALS.length) water.curtain();
-        kit.hud.say(together === SHOALS.length ? 'All three shoals fall into step.' : 'Two shoals share a gear and fall into step.', 4);
+        tell(together === SHOALS.length ? 'All three shoals fall into step.' : 'Two shoals share a gear and fall into step.');
       }
       wasInStep = together;
       if (ideas.update(now())) sound.play('done');
 
       showState();
-      hand.draw(kit.hud.layout(), labelFor(input));
+      hand.draw(kit.hud.layout(), labelFor(input), notice > 0);
     },
     idle(dt) {
       // Behind the menus the toy keeps itself wound; once the lamp is out, only just.
@@ -322,6 +353,7 @@ function setup(kit: Kit): Game {
       if (!over) room.lit = true;
       hand.clear();
       traces.clear();
+      close = false;
       view.update(dt, kit.hud.layout(), 'title', 0, 0);
       run(dt, over ? 0.6 : 0.45);
     },

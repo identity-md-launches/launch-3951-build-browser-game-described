@@ -19,6 +19,8 @@ export interface Key {
   wind(turn: number): void;
   /** The spring has come to the top: the dial lights up. */
   full(): void;
+  /** The rim of its dial, for effects. */
+  readonly rim: number;
   /** Pressed while it is already full: the key only knocks against its stop. */
   knock(): void;
 }
@@ -164,6 +166,7 @@ export function buildMachine(kit: Kit, scene: THREE.Object3D, mats: Materials): 
   return {
     keys: springs.map((s, i) => ({
       world: new THREE.Vector3((i - 1) * COLUMN, KEY_Y, FRONT + 0.2),
+      rim: 0.47 * (i === MAIN ? 1.1 : 0.95),
       wind(turn: number) { s.turn -= turn; s.pull = 1; },
       full() { s.flash = 1; },
       knock() { s.jar = 1; },

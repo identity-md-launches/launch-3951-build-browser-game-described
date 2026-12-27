@@ -190,7 +190,7 @@ export function buildWater(kit: Kit, scene: THREE.Object3D, mats: Materials): Wa
   }
 
   // Bubbles from a brass pipe in the corner; a few more are kicked up by a tap.
-  const bubbleCount = kit.quality === 'low' ? 36 : 96;
+  const bubbleCount = 96;
   const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 10), new THREE.MeshPhysicalMaterial({ color: 0xdff6f0, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.42, clearcoat: 1 }), bubbleCount);
   bubbles.frustumCulled = false;
   scene.add(bubbles);

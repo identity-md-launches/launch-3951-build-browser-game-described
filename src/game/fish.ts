@@ -152,6 +152,9 @@ export function buildFishKit(mats: Materials): FishKit {
     t.add(mats.brass, new THREE.CylinderGeometry(L * 0.022, L * 0.022, L * 0.1, 10));
     t.build(tail);
 
+    // Eyes, collars and gill plates lie against the body, inside its shadow: drawing them again for the lamp shows nothing.
+    for (const part of [head, middle, rear, tail]) part.traverse((o) => { if (o instanceof THREE.Mesh && o.material !== skin && o.material !== sheeted) o.castShadow = false; });
+
     const side = fin([[0.02, 0.01], [-0.08 * L * 1.6, -0.12 * L * 1.6], [-0.2 * L * 1.6, -0.13 * L * 1.6], [-0.05 * L, -0.02]], L * 0.01);
     return { head, middle, rear, tail, side };
   });

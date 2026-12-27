@@ -31,13 +31,22 @@ export interface Hand {
   reset(part: number): void;
   /** Send the hand to the next part of the machine. */
   hop(camera: THREE.PerspectiveCamera): void;
+  /** Send the hand to the glass. */
+  toGlass(): void;
   /** `held` keeps hold of the part it is on however the hand moves. */
   update(dt: number, input: InputState, camera: THREE.PerspectiveCamera, layout: HudLayout, held: boolean): void;
   press(): void;
-  draw(layout: HudLayout, label: Label): void;
+  /** `notice` is true while a line of the kit's is showing, which the drawing then keeps off. */
+  draw(layout: HudLayout, label: Label, notice: boolean): void;
   clear(): void;
 }
 
+/** A look this large in one frame, straight after stillness, is not a hand: browsers report one such jump when they capture the mouse. */
+const JUMP = 0.45;
+/** Seconds at the start of play in which the mouse is being captured and is not listened to. */
+const CAPTURE = 0.4;
+/** A part this far up or down the view (0 the middle, 1 the edge) is too near the edge to take hold of. */
+const EDGE = 0.84;
 const NOTHING: Part = { kind: 'none', index: 0, world: new THREE.Vector3(), radius: 0 };
 const FACE = 'system-ui, -apple-system, Segoe UI, sans-serif';
 
@@ -60,8 +69,15 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
   let fresh = true;
   let drag = 0;
   let slipped = false;
+  let still = true;
+  let captured = 0;
+  let drawn = false;
 
   const project = (part: Part, camera: THREE.PerspectiveCamera): void => { screen.copy(part.world).project(camera); };
+  /** How large a part looks, in pixels. */
+  const sizeOf = (part: Part, camera: THREE.PerspectiveCamera, h: number): number => (part.radius * h) / (2 * Math.tan((camera.fov * Math.PI) / 360)) / camera.position.distanceTo(part.world);
+  /** Whether a part just projected is far enough inside the view for the whole of its ring. */
+  const whole = (part: Part, camera: THREE.PerspectiveCamera, h: number): boolean => Math.abs(screen.y) < EDGE && (Math.abs(screen.y) * h) / 2 + sizeOf(part, camera, h) * 1.15 < h / 2;
 
   const hand: Hand = {
     get on() { return on; },
@@ -76,6 +92,8 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
       y = 0;
       on = NOTHING;
       fresh = true;
+      still = true;
+      captured = 0;
     },
     hop(camera) {
       // From wherever the hand is now, on to the next part in order that is in the picture.
@@ -83,9 +101,10 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
       for (let i = 1; i <= stops.length; i += 1) {
         const next = (Math.max(0, here) + i) % stops.length;
         project(stops[next], camera);
-        if (Math.abs(screen.x) < 1.7 && Math.abs(screen.y) < 0.98) { stop = next; going = next; return; }
+        if (Math.abs(screen.x) < 1.7 && whole(stops[next], camera, kit.hud.layout().height)) { stop = next; going = next; return; }
       }
     },
+    toGlass() { stop = stops.indexOf(glass); going = stop; },
     press() { pulse = 1; },
     update(dt, input, camera, layout, held) {
       const w = Math.max(1, layout.width);
@@ -93,8 +112,12 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
       // A captured mouse moves the hand as far as it moves; a thumb a little further than it drags.
       const reach = input.device === 'touch' ? 1.7 / 0.006 : input.device === 'gamepad' ? 0.36 * Math.min(w, 1100) : 1 / 0.0024;
       const glide = Math.min(w, h * 1.5, 1100) * 0.62;
-      let dx = input.look.x * reach + input.move.x * glide * dt;
-      let dy = -input.look.y * reach - input.move.y * glide * dt;
+      const swept = Math.hypot(input.look.x, input.look.y);
+      captured += dt;
+      const real = input.device !== 'keyboard' || (captured > CAPTURE && (swept < JUMP || !still)) ? 1 : 0;
+      still = swept < 0.02;
+      let dx = input.look.x * real * reach + input.move.x * glide * dt;
+      let dy = -input.look.y * real * reach - input.move.y * glide * dt;
       const moving = Math.abs(dx) + Math.abs(dy) > 0.01;
       // A small tremor does not loosen the hold; a real pull does.
       drag = held ? drag * Math.exp(-dt * 2.5) + Math.hypot(dx, dy) : 0;
@@ -110,16 +133,24 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
       }
       x = clamp(x + (dx * 2) / w, -0.97, 0.97);
       y = clamp(y - (dy * 2) / h, -0.95, 0.95);
+      if (moving && !held) {
+        // Moved by the player it stays where it can be seen: in the part of the view the kit leaves free.
+        const f = layout.free;
+        if (f.right - f.left > 80 && f.bottom - f.top > 80) {
+          x = clamp(x, ((f.left + 8) / w) * 2 - 1, ((f.right - 8) / w) * 2 - 1);
+          y = clamp(y, 1 - ((f.bottom - 8) / h) * 2, 1 - ((f.top + 8) / h) * 2);
+        }
+      }
 
       if (!held) {
         let best = NOTHING;
         let nearest = 1;
-        const tall = h / (2 * Math.tan((camera.fov * Math.PI) / 360));
         for (const part of parts) {
           project(part, camera);
+          if (!whole(part, camera, h)) continue;
           const px = ((screen.x - x) * w) / 2;
           const py = ((screen.y - y) * h) / 2;
-          const size = (part.radius * tall) / camera.position.distanceTo(part.world);
+          const size = sizeOf(part, camera, h);
           const near = Math.hypot(px, py) / (Math.max(size, part.kind === 'lamp' ? 24 : 18) * (part.kind === 'gear' ? 0.95 : 1.2));
           if (near < nearest) { nearest = near; best = part; }
         }
@@ -140,7 +171,7 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
         project(on, camera);
         wantX = ((screen.x + 1) / 2) * w;
         wantY = ((1 - screen.y) / 2) * h;
-        wantR = Math.max(16, (on.radius * h) / (2 * Math.tan((camera.fov * Math.PI) / 360)) / camera.position.distanceTo(on.world) * 1.12);
+        wantR = Math.max(16, sizeOf(on, camera, h) * 1.12);
       }
       const k = fresh ? 1 : ease(on.kind === 'glass' || on.kind === 'none' ? 40 : 18, dt);
       fresh = false;
@@ -150,17 +181,29 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
       pulse = Math.max(0, pulse - dt * 4);
     },
     clear() {
-      const ctx = kit.hud.canvas.getContext('2d');
-      if (ctx) ctx.clearRect(0, 0, kit.hud.canvas.width, kit.hud.canvas.height);
+      // Once, when play stops: setting the size empties the canvas for good, where a clearRect with nothing
+      // drawn after it can leave the last picture standing.
+      if (!drawn) return;
+      drawn = false;
+      const canvas = kit.hud.canvas;
+      const width = canvas.width;
+      canvas.width = width;
     },
-    draw(layout, label) {
+    draw(layout, label, notice) {
       const ctx = kit.hud.canvas.getContext('2d');
       if (!ctx) return;
+      drawn = true;
       const w = layout.width;
       const h = layout.height;
       ctx.clearRect(0, 0, kit.hud.canvas.width, kit.hud.canvas.height);
       // Kept inside the picture and off the kit's pieces: the notice, the meters and the buttons.
       ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      for (const piece of [layout.objective, layout.counters, layout.meters, layout.actions, layout.pause, notice ? layout.say : null]) {
+        if (piece) ctx.rect(piece.left - 3, piece.top - 3, piece.right - piece.left + 6, piece.bottom - piece.top + 6);
+      }
+      ctx.clip('evenodd');
       const free = layout.shape === 'wide'
         ? { left: 10 + layout.inset.left, top: layout.free.top + 4, right: w - 10 - layout.inset.right, bottom: h - layout.inset.bottom - 10 }
         : { left: layout.free.left + 6, top: layout.free.top + 4, right: layout.free.right - 6, bottom: layout.free.bottom - 4 };
@@ -204,7 +247,7 @@ export function createHand(kit: Kit, parts: Part[]): Hand {
         if (by + bh > free.bottom) by = Math.max(free.top, free.bottom - bh);
         const bx = clamp(ringX - bw / 2, free.left, Math.max(free.left, free.right - bw));
         const over = (box: { left: number; top: number; right: number; bottom: number } | null): boolean => box !== null && bx < box.right + 4 && bx + bw > box.left - 4 && by < box.bottom + 4 && by + bh > box.top - 4;
-        if (over(layout.actions) || over(layout.meters) || over(layout.pause)) { ctx.restore(); return; }
+        if (over(layout.actions) || over(layout.meters) || over(layout.pause) || over(layout.counters) || over(layout.objective) || (notice && over(layout.say))) { ctx.restore(); return; }
         ctx.fillStyle = 'rgba(28, 19, 11, 0.86)';
         ctx.beginPath();
         ctx.roundRect(bx, by, bw, bh, 8);

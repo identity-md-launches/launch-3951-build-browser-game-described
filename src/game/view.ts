@@ -10,10 +10,13 @@ export type Shot = 'title' | 'desk' | 'close';
 /** What must be in the picture for each shot, on a plane through the front of the tank. */
 interface Frame { left: number; right: number; low: number; high: number }
 const DESK: Frame = { left: -3.2, right: 3.2, low: -0.05, high: 5.75 };
-const CLOSE: Frame = { left: -2.75, right: 2.75, low: 1.5, high: 4.6 };
-/** On an upright phone leaning in shows part of the tank, and the camera follows the hand along it. */
-const CLOSE_UPRIGHT: Frame = { left: -1.7, right: 1.7, low: 1.5, high: 4.6 };
-const FOLLOW = 1.05;
+/** Behind the title card: the whole case, feet and corners included. */
+const TITLE: Frame = { left: -3.45, right: 3.45, low: -0.1, high: 5.75 };
+/** Low enough that the brass sill clears the kit's meters, whose labels cannot be read over it. */
+const CLOSE: Frame = { left: -2.75, right: 2.75, low: 1, high: 4.6 };
+/** On an upright phone leaning in shows part of the tank, and the camera follows the hand along it. The keys stay above the buttons. */
+const CLOSE_UPRIGHT: Frame = { left: -1.7, right: 1.7, low: -0.6, high: 4.7 };
+const FOLLOW = 1.3;
 const FOV = 34;
 const TILT = 0.115;
 const PLANE_Z = 0.7;
@@ -51,7 +54,7 @@ export function createView(kit: Kit): View {
       const w = Math.max(1, layout.width);
       const h = Math.max(1, layout.height);
       const follows = shot === 'close' && layout.shape === 'upright';
-      const frame = follows ? CLOSE_UPRIGHT : shot === 'close' ? CLOSE : DESK;
+      const frame = follows ? CLOSE_UPRIGHT : shot === 'close' ? CLOSE : shot === 'title' ? TITLE : DESK;
       // The part of the view to fill, in pixels.
       let left = 0;
       let right = w;
@@ -59,7 +62,8 @@ export function createView(kit: Kit): View {
       let down = h;
       if (shot === 'title') {
         // The kit's card stands on the left of a wide view and in the middle of an upright one.
-        if (w > h) left = Math.min(w * 0.52, 540);
+        if (layout.shape === 'short') left = Math.min(w * 0.62, 440) + 40;
+        else if (w > h) left = Math.min(w * 0.53, 536);
         // Above the card on a tall screen, so the toy itself is on the first screen.
         else if (h > 640) { up = 10; down = Math.max(150, h / 2 - 226); }
       } else if (layout.shape === 'wide') {

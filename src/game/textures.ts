@@ -345,3 +345,70 @@ export function drawing(kit: Kit, paper: string, ink: string): THREE.CanvasTextu
     }
   });
 }
+
+/** A quaver, for the notes that rise from the music box. White, with a dark edge so it reads over brass. */
+export function noteSign(kit: Kit): THREE.CanvasTexture {
+  return paint(kit, 96, 96, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const trace = () => {
+      ctx.beginPath();
+      ctx.ellipse(36, 70, 14, 10, -0.4, 0, Math.PI * 2);
+      ctx.moveTo(48, 66);
+      ctx.lineTo(48, 18);
+      ctx.quadraticCurveTo(54, 34, 68, 38);
+      ctx.quadraticCurveTo(74, 46, 66, 58);
+    };
+    trace();
+    ctx.strokeStyle = 'rgba(30, 16, 6, 0.75)';
+    ctx.lineWidth = 15;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(36, 70, 14, 10, -0.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+  });
+}
+
+/** One side of a moth: a fore wing and a hind wing, dusty, with a dark eye on the fore wing. */
+export function wing(kit: Kit): THREE.CanvasTexture {
+  return paint(kit, 128, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const sheet = (points: number[], tone: string) => {
+      ctx.beginPath();
+      ctx.moveTo(points[0], points[1]);
+      ctx.quadraticCurveTo(points[2], points[3], points[4], points[5]);
+      ctx.quadraticCurveTo(points[6], points[7], points[8], points[9]);
+      ctx.closePath();
+      ctx.fillStyle = tone;
+      ctx.fill();
+    };
+    sheet([0, 58, 70, 66, 88, 104, 40, 132, 0, 80], '#a88d62');
+    sheet([0, 48, 60, 2, 126, 10, 118, 74, 0, 72], '#c9ad7e');
+    ctx.strokeStyle = 'rgba(70, 46, 24, 0.55)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 5; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(2, 60);
+      ctx.lineTo(116, 16 + i * 13);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(104, 14);
+    ctx.quadraticCurveTo(94, 40, 98, 66);
+    ctx.stroke();
+    ctx.fillStyle = '#3a2414';
+    ctx.beginPath();
+    ctx.arc(74, 40, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#efdcb2';
+    ctx.beginPath();
+    ctx.arc(74, 40, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}

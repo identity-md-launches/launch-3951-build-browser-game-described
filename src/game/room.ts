@@ -97,6 +97,8 @@ export function buildRoom(kit: Kit, scene: THREE.Scene, mats: Materials): Room {
   for (const material of [shadeGlass, inside]) {
     const half = new THREE.Mesh(shell, material);
     half.position.copy(SHADE);
+    // The lining sits just inside the glass, or its light shows as a ragged line round the outline.
+    if (material === inside) half.scale.setScalar(0.975);
     scene.add(half);
   }
   const bulbGlass = new THREE.MeshStandardMaterial({ color: 0xfff3d6, emissive: 0xffd08a, emissiveIntensity: 5 });
@@ -116,8 +118,17 @@ export function buildRoom(kit: Kit, scene: THREE.Scene, mats: Materials): Room {
   spot.position.set(SHADE.x, SHADE.y + 0.55, SHADE.z + 0.35);
   spot.target.position.set(0, 1.2, 0.3);
   spot.castShadow = true;
-  const detail = kit.quality === 'high' ? 2048 : 1024;
-  spot.shadow.mapSize.set(detail, detail);
+  let detail = 0;
+  /** The shadow's detail follows the quality setting, also when it is changed in the middle of play. */
+  const sharpen = () => {
+    const wanted = kit.quality === 'high' ? 2048 : 1024;
+    if (wanted === detail) return;
+    detail = wanted;
+    spot.shadow.mapSize.set(detail, detail);
+    spot.shadow.map?.dispose();
+    spot.shadow.map = null;
+  };
+  sharpen();
   spot.shadow.bias = -0.0006;
   spot.shadow.normalBias = 0.02;
   spot.shadow.camera.near = 0.6;
@@ -143,7 +154,7 @@ export function buildRoom(kit: Kit, scene: THREE.Scene, mats: Materials): Room {
   halo.position.set(SHADE.x, SHADE.y - 0.1, SHADE.z + 0.4);
   halo.scale.set(4.2, 2.6, 1);
   scene.add(halo);
-  const dustCount = kit.quality === 'low' ? 40 : 110;
+  const dustCount = 110;
   const spots = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i += 1) {
     spots[i * 3] = (Math.random() - 0.5) * 9;
@@ -187,6 +198,8 @@ export function buildRoom(kit: Kit, scene: THREE.Scene, mats: Materials): Room {
         if (spots[n + 1] < 0) spots[n + 1] = 5.5;
       }
       dustAt.needsUpdate = true;
+      dustShape.setDrawRange(0, kit.quality === 'low' ? 40 : dustCount);
+      sharpen();
     },
   };
   return room;
